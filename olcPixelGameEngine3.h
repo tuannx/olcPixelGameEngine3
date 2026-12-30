@@ -7395,6 +7395,12 @@ namespace olc
 			std::unordered_map<uint32_t, uint32_t> mapTextureToRenderbuffer;
 
 			const Shader* pCurrentShader = nullptr;
+			int32_t nLocGlobalTint = -1;
+			int32_t nLocTargetSizeInPixels = -1;
+			int32_t nLocInverseTargetSizeInPixels = -1;
+			int32_t nLocTotalTimeElapsed = -1;
+			int32_t nLocDrawType = -1;
+			int32_t nLocMVP = -1;
 
 			uint32_t nDepthRBO = 0;              // Shared depth renderbuffer
 			olc::vi2d vCurrentDepthSize = {0, 0}; // Track current depth buffer size
@@ -17701,6 +17707,13 @@ void main()
 		if (loc2 != -1) { gl.glUniform1i(loc2, 2); } // Texture slot 2
 		int32_t loc3 = pCurrentShader->GetUniform("pgeTexture3");
 		if (loc3 != -1) { gl.glUniform1i(loc3, 3); } // Texture slot 3
+		// Cache built-in per-draw uniform locations so DoGPUTask avoids string allocations and map lookups
+		nLocGlobalTint = pCurrentShader->GetUniform("pgeGlobalTint");
+		nLocTargetSizeInPixels = pCurrentShader->GetUniform("pgeTargetSizeInPixels");
+		nLocInverseTargetSizeInPixels = pCurrentShader->GetUniform("pgeInverseTargetSizeInPixels");
+		nLocTotalTimeElapsed = pCurrentShader->GetUniform("pgeTotalTimeElapsed");
+		nLocDrawType = pCurrentShader->GetUniform("pgeDrawType");
+		nLocMVP = pCurrentShader->GetUniform("pgeMVP");
 		
 		return true;
 	}
@@ -17788,11 +17801,38 @@ void main()
 				// Copy data from CPU to GPU
 				gl.glBufferData(gl.GL_ARRAY_BUFFER_X, sizeof(GPUTask::Vertex) * task.vertexBuffer.size(), task.vertexBuffer.data(), gl.GL_STREAM_DRAW_X);
 								
-				// Configure shader with expected values
-				SetUniform("pgeGlobalTint", task.tint);
-				SetUniform("pgeTargetSizeInPixels", vTargetSize);
-				SetUniform("pgeInverseTargetSizeInPixels", (1.0f / vTargetSize));
-				SetUniform("pgeTotalTimeElapsed", fTotalTime);
+				// Configure shader with cached built-in uniform locations
+				if (nLocGlobalTint != -1)
+				{
+					const float fTint[4] = {
+						float(task.tint.r) / 255.0f,
+						float(task.tint.g) / 255.0f,
+						float(task.tint.b) / 255.0f,
+						float(task.tint.a) / 255.0f
+					};
+					gl.glUniform4fv(nLocGlobalTint, 1, fTint);
+				}
+#if OLC_GPU_ERRORCHECK == 1
+				else { std::cout << "Warning: Uniform 'pgeGlobalTint' not found in current shader\n"; }
+#endif
+				if (nLocTargetSizeInPixels != -1)
+					gl.glUniform2fv(nLocTargetSizeInPixels, 1, vTargetSize.a().data());
+#if OLC_GPU_ERRORCHECK == 1
+				else { std::cout << "Warning: Uniform 'pgeTargetSizeInPixels' not found in current shader\n"; }
+#endif
+				if (nLocInverseTargetSizeInPixels != -1)
+				{
+					const olc::vf2d vInvTargetSize = 1.0f / vTargetSize;
+					gl.glUniform2fv(nLocInverseTargetSizeInPixels, 1, vInvTargetSize.a().data());
+				}
+#if OLC_GPU_ERRORCHECK == 1
+				else { std::cout << "Warning: Uniform 'pgeInverseTargetSizeInPixels' not found in current shader\n"; }
+#endif
+				if (nLocTotalTimeElapsed != -1)
+					gl.glUniform1f(nLocTotalTimeElapsed, fTotalTime);
+#if OLC_GPU_ERRORCHECK == 1
+				else { std::cout << "Warning: Uniform 'pgeTotalTimeElapsed' not found in current shader\n"; }
+#endif
 
 				
 
@@ -17853,37 +17893,25 @@ void main()
 
 				if (task.bIs3D)
 				{
-					gl.glUniform1i(pCurrentShader->GetUniform("pgeDrawType"), 2);
-					gl.glUniformMatrix4fv(pCurrentShader->GetUniform("pgeMVP"), 1, true, task.mvpMatrix.data());
+					if (nLocDrawType != -1)
+						gl.glUniform1i(nLocDrawType, 2);
+					if (nLocMVP != -1)
+						gl.glUniformMatrix4fv(nLocMVP, 1, true, task.mvpMatrix.data());
 				}
 				else
 				{
+					int32_t nDrawType = 0;
+					const bool bPointOrLine =
+						task.structure == olc::Structure::Point ||
+						task.structure == olc::Structure::Line ||
+						task.structure == olc::Structure::LineLoop ||
+						task.structure == olc::Structure::LineList;
 					if (task.bPixelConstrained)
-					{
-						if (task.structure == olc::Structure::Point)
-							gl.glUniform1i(pCurrentShader->GetUniform("pgeDrawType"), 1);
-						else if (task.structure == olc::Structure::Line)
-							gl.glUniform1i(pCurrentShader->GetUniform("pgeDrawType"), 1);
-						else if (task.structure == olc::Structure::LineLoop)
-							gl.glUniform1i(pCurrentShader->GetUniform("pgeDrawType"), 1);
-						else if (task.structure == olc::Structure::LineList)
-							gl.glUniform1i(pCurrentShader->GetUniform("pgeDrawType"), 1);
-						else
-							gl.glUniform1i(pCurrentShader->GetUniform("pgeDrawType"), 0);
-					}
+						nDrawType = bPointOrLine ? 1 : 0;
 					else
-					{
-						if (task.structure == olc::Structure::Point)
-							gl.glUniform1i(pCurrentShader->GetUniform("pgeDrawType"), 3);
-						else if (task.structure == olc::Structure::Line)
-							gl.glUniform1i(pCurrentShader->GetUniform("pgeDrawType"), 3);
-						else if (task.structure == olc::Structure::LineLoop)
-							gl.glUniform1i(pCurrentShader->GetUniform("pgeDrawType"), 3);
-						else if (task.structure == olc::Structure::LineList)
-							gl.glUniform1i(pCurrentShader->GetUniform("pgeDrawType"), 3);
-						else
-							gl.glUniform1i(pCurrentShader->GetUniform("pgeDrawType"), 4);
-					}
+						nDrawType = bPointOrLine ? 3 : 4;
+					if (nLocDrawType != -1)
+						gl.glUniform1i(nLocDrawType, nDrawType);
 				}
 
 				if (task.structure == olc::Structure::Fan)

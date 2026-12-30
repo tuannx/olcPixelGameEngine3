@@ -103,6 +103,12 @@ namespace olc
 			std::unordered_map<uint32_t, uint32_t> mapTextureToRenderbuffer;
 
 			const Shader* pCurrentShader = nullptr;
+			int32_t nLocGlobalTint = -1;
+			int32_t nLocTargetSizeInPixels = -1;
+			int32_t nLocInverseTargetSizeInPixels = -1;
+			int32_t nLocTotalTimeElapsed = -1;
+			int32_t nLocDrawType = -1;
+			int32_t nLocMVP = -1;
 
 			uint32_t nDepthRBO = 0;              // Shared depth renderbuffer
 			olc::vi2d vCurrentDepthSize = {0, 0}; // Track current depth buffer size
